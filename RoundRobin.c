@@ -1,101 +1,121 @@
 #include <stdio.h>
+#include <stdlib.h>
 
-#define MAX_PROCESSES 100
-
-// Structure to store all process attributes
 typedef struct {
     int process_id;
     int arrival_time;
     int burst_time;
-    int remaining_time;     // decreases as process runs
+    int remaining_time;
     int waiting_time;
     int turnaround_time;
 } Process;
 
-void calculateWaitingTimeAndExecutionOrder(Process p[], int n, int quantum) {
-    int time = 0, done = 0;
-    int queue[MAX_PROCESSES], front = 0, rear = 0;
-    int in_queue[MAX_PROCESSES] = {0}; // tracks if a process has been added yet
+// Function to calculate waiting times and execution order for all processes
+void calculateWaitingTimeAndExecutionOrder(Process proc[], int n, int quantum) {
+    int time = 0;                     // current time in the simulation
+    int finished = 0;                 // number of completed processes
+    int done_in_cycle;                // flag to check if anything ran
+    int i;
 
-    // Add processes that arirve at time 0
-    for (int i = 0; i < n; i++) {
-        if (p[i].arrival_time == 0) {
-            queue[rear++] = i;
-            in_queue[i] = 1;
-        }
+    // local arrays to track remaining time and completion time
+    int remaining[100];
+    int completion[100];
+
+    // initialize remaining times and other fields
+    for (i = 0; i < n; i++) {
+        remaining[i] = proc[i].burst_time;  // each process starts with full burst
+        proc[i].waiting_time = 0;           // init waiting
+        proc[i].turnaround_time = 0;        // init turnaround
+        completion[i] = 0;                  // will be set when process finishes
     }
 
-    while (done < n) {
-        // No ready processes  advance time to next arrival
-        if (front == rear) {
+    printf("Execution order (RR): ");
+
+    // keep looping till all processes are done
+    while (finished < n) {
+        done_in_cycle = 0;  // reset for this outer pass
+
+        for (i = 0; i < n; i++) {
+            // only run procs that have arrived and still have work
+            if (remaining[i] > 0 && proc[i].arrival_time <= time) {
+                done_in_cycle = 1;   // at least one proc ran this cycle
+
+                printf("P%d ", proc[i].process_id); // show which process got CPU
+
+                // decide how long to run: either quantum or remaining time
+                int run_time = (remaining[i] > quantum) ? quantum : remaining[i];
+
+                // advance time and reduce remaining burst
+                time += run_time;
+                remaining[i] -= run_time;
+
+                // if the process just finished, record its completion time
+                if (remaining[i] == 0) {
+                    completion[i] = time;
+                    finished++;
+                }
+            }
+        }
+
+        // if nothing was ready to run in this cycle, move time foward by 1
+        if (!done_in_cycle) {
             time++;
-            for (int i = 0; i < n; i++) {
-                if (!in_queue[i] && p[i].arrival_time <= time) {
-                    queue[rear++] = i;
-                    in_queue[i] = 1;
-                }
-            }
-            continue;
         }
+    }
 
-        int i = queue[front++]; // dequeue next process
+    printf("\n");
 
-        if (p[i].remaining_time > 0) {
-            // Process runs for min(remaining_time, quantum)
-            int exec_time = (p[i].remaining_time > quantum) ? quantum : p[i].remaining_time;
-            time += exec_time;
-            p[i].remaining_time -= exec_time;
+    // after we know completion times, we can compute waiting times
+    for (i = 0; i < n; i++) {
+        // turnaround = completion - arrival
+        proc[i].turnaround_time = completion[i] - proc[i].arrival_time;
 
-            // Check if new processes arrived while executing
-            for (int j = 0; j < n; j++) {
-                if (!in_queue[j] && p[j].arrival_time <= time) {
-                    queue[rear++] = j;
-                    in_queue[j] = 1;
-                }
-            }
-
-            if (p[i].remaining_time > 0) {
-                queue[rear++] = i; // still needs more CPU time  requeue
-            } else {
-                // Finished process  compute metrics
-                p[i].waiting_time = time - p[i].arrival_time - p[i].burst_time;
-                p[i].turnaround_time = p[i].waiting_time + p[i].burst_time;
-                done++;
-            }
-        }
+        // waiting = turnaround - burst
+        proc[i].waiting_time = proc[i].turnaround_time - proc[i].burst_time;
     }
 }
 
-// Helper to print per-process and average metrics
-void printAverageTimes(Process p[], int n) {
-    float total_waiting = 0, total_turnaround = 0;
-    printf("\nProcess\tWaiting Time\tTurnaround Time\n");
-
+// Function to calculate turnaround times for all processes
+void calculateTurnaroundTime(Process proc[], int n) {
+    // already computed in calculateWaitingTimeAndExecutionOrder,
+    // but we keep this function to match template & spec
     for (int i = 0; i < n; i++) {
-        printf("P%d\t\t%d\t\t%d\n",
-               p[i].process_id, p[i].waiting_time, p[i].turnaround_time);
+        // just ensure turnaround is consistent in case of future changes
+        proc[i].turnaround_time = proc[i].waiting_time + proc[i].burst_time;
+    }
+}
 
-        total_waiting += p[i].waiting_time;
-        total_turnaround += p[i].turnaround_time;
+void roundRobin(Process proc[], int n, int quantum) {
+    calculateWaitingTimeAndExecutionOrder(proc, n, quantum);
+    calculateTurnaroundTime(proc, n);
+}
+
+void printProcesses(Process proc[], int n) {
+    float total_wait = 0.0f, total_turn = 0.0f;
+
+    printf("Process ID\tArrival Time\tBurst Time\tWaiting Time\tTurnaround Time\n");
+    for (int i = 0; i < n; i++) {
+        printf("%d\t\t%d\t\t%d\t\t%d\t\t%d\n",
+               proc[i].process_id, proc[i].arrival_time, proc[i].burst_time,
+               proc[i].waiting_time, proc[i].turnaround_time);
+
+        total_wait += proc[i].waiting_time;
+        total_turn += proc[i].turnaround_time;
     }
 
-    printf("Average Waiting Time = %.2f\n", total_waiting / n);
-    printf("Average Turnaround Time = %.2f\n", total_turnaround / n);
+    printf("Average Waiting Time = %.2f\n", total_wait / n);
+    printf("Average Turnaround Time = %.2f\n", total_turn / n);
 }
+
 
 int main() {
-    int n = 4;
-    int quantum = 2;
+    // Initial processes: only first 3 fields set (rest default to 0)
+    Process proc[] = {{1, 0, 24}, {2, 0, 3}, {3, 0, 3}};
+    int n = sizeof(proc) / sizeof(proc[0]); // Number of processes
+    int quantum = 4;                        // Time quantum for Round Robin scheduling
 
-    // Initialize test processes
-    Process p[] = {
-        {1, 0, 5, 5, 0, 0},
-        {2, 1, 4, 4, 0, 0},
-        {3, 2, 2, 2, 0, 0},
-        {4, 3, 1, 1, 0, 0}
-    };
+    roundRobin(proc, n, quantum);
+    printProcesses(proc, n);
 
-    calculateWaitingTimeAndExecutionOrder(p, n, quantum);
-    printAverageTimes(p, n);
     return 0;
 }
